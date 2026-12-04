@@ -1,0 +1,372 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Diagnóstico da balança — Jardim das Ervas</title>
+<style>
+  :root { --verde:#1f7a44; --verde-escuro:#16532f; --tint:#eef7f1; --cinza:#6b7a70; }
+  * { box-sizing: border-box; font-family: Inter, system-ui, Arial, sans-serif; }
+  body { margin: 0; background: #eef1ee; color: #1f2a22; padding: 1.2rem; }
+  h1 { color: var(--verde-escuro); font-size: 1.2rem; margin: 0 0 .2rem; }
+  .sub { color: var(--cinza); font-size: .85rem; margin-bottom: 1rem; }
+  .aviso { display:none; background:#fde2df; color:#c0392b; padding:.6rem .9rem; border-radius:8px; font-size:.85rem; margin-bottom:.8rem; }
+  .aviso.ok { background:#e7f6ec; color:var(--verde-escuro); }
+  .painel { background:#fff; border:1px solid #d6ded8; border-radius:14px; padding:1rem; margin-bottom:1rem; }
+  .controles { display:flex; flex-wrap:wrap; gap:.8rem 1.2rem; align-items:flex-end; }
+  .campo-grp { display:flex; flex-direction:column; gap:.25rem; }
+  .campo-grp label { font-size:.72rem; color:var(--cinza); font-weight:700; text-transform:uppercase; letter-spacing:.03em; }
+  select, input[type=number] { font: inherit; padding:.45rem .6rem; border:1px solid #d6ded8; border-radius:8px; background:#fff; }
+  .peso { text-align:center; margin:1.2rem 0 .4rem; }
+  .peso .valor { font-size:3.4rem; font-weight:800; color:var(--verde-escuro); line-height:1; font-variant-numeric: tabular-nums; }
+  .peso .estado { margin-top:.5rem; }
+  .chip { font-size:.8rem; padding:.25rem .8rem; border-radius:999px; font-weight:700; background:var(--tint); color:var(--verde-escuro); }
+  .chip.estavel { background:#e7f6ec; color:var(--verde-escuro); }
+  .chip.instavel { background:#fff3cd; color:#8a6d1a; }
+  .chip.negativo, .chip.sobrecarga, .chip.invalido { background:#fde2df; color:#c0392b; }
+  .chip.off { background:#eef1ee; color:var(--cinza); }
+  .stats { display:flex; flex-wrap:wrap; gap:.3rem .9rem; justify-content:center; margin:.2rem 0 .6rem; font-size:.82rem; color:var(--cinza); }
+  .stats b { color:#1f2a22; font-variant-numeric: tabular-nums; }
+  .barra { display:flex; flex-wrap:wrap; gap:.5rem; margin:.4rem 0 0; }
+  button { font: inherit; border: 1px solid #d6ded8; background: #fff; border-radius: 10px; padding: .55rem 1rem; cursor: pointer; }
+  button.primario { background: var(--verde); color: #fff; border-color: var(--verde); font-weight: 700; }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  .lista { display: flex; flex-direction: column; gap: .5rem; margin-top: 1rem; }
+  .scan { background: #fff; border: 1px solid #d6ded8; border-radius: 12px; padding: .6rem .9rem; }
+  .tags { display: flex; flex-wrap: wrap; gap: .4rem; }
+  .tag { font-size: .72rem; padding: .15rem .55rem; border-radius: 999px; background: var(--tint); color: var(--verde-escuro); font-weight: 700; }
+  .tag.warn { background:#fff3cd; color:#8a6d1a; }
+  .tag.bad { background:#fde2df; color:#c0392b; }
+  .raw { font-family: ui-monospace, monospace; font-size: .72rem; color: var(--cinza); margin-top: .35rem; word-break: break-all; }
+  .raw b { color:#1f2a22; }
+  .nota { font-size: .8rem; color: var(--cinza); margin-top: 1.2rem; line-height: 1.6; }
+  .nota code { background:#fff; padding:.1rem .4rem; border-radius:6px; border:1px solid #e3e8e3; }
+</style>
+</head>
+<body>
+  <h1>⚖️ Diagnóstico da balança (Toledo Prix 9094 Plus)</h1>
+  <div class="sub">Plugue a balança (cabo serial/USB), clique <b>Conectar</b> e escolha a porta. A página mostra o peso lido e os bytes crus do protocolo.</div>
+
+  <div class="aviso" id="aviso"></div>
+
+  <div class="painel">
+    <div class="controles">
+      <div class="campo-grp">
+        <label for="baud">Baud</label>
+        <select id="baud"></select>
+      </div>
+      <div class="campo-grp">
+        <label for="formato">Formato</label>
+        <select id="formato">
+          <option value="8N1" selected>8 bits / sem paridade / 1 stop (8N1)</option>
+          <option value="7E1">7 / par / 1 (7E1)</option>
+          <option value="7O1">7 / ímpar / 1 (7O1)</option>
+          <option value="8E1">8 / par / 1 (8E1)</option>
+          <option value="8O1">8 / ímpar / 1 (8O1)</option>
+        </select>
+      </div>
+      <div class="campo-grp">
+        <label for="modo">Modo</label>
+        <select id="modo">
+          <option value="enq" selected>Perguntar com ENQ (padrão Prt3)</option>
+          <option value="continuo">Só escutar (transmissão contínua)</option>
+        </select>
+      </div>
+      <div class="campo-grp">
+        <label for="intervalo">ENQ a cada (ms)</label>
+        <input id="intervalo" type="number" min="50" max="2000" step="50" value="400" />
+      </div>
+      <div class="campo-grp">
+        <label for="sinais">Linhas</label>
+        <label style="display:flex;align-items:center;gap:.4rem;font-size:.85rem;padding:.45rem 0;white-space:nowrap;">
+          <input id="sinais" type="checkbox" checked /> DTR/RTS ligados
+        </label>
+      </div>
+    </div>
+
+    <div class="peso">
+      <div class="valor" id="valor">—</div>
+      <div class="estado"><span class="chip off" id="chip">desconectado</span></div>
+    </div>
+
+    <div class="stats" id="stats">aguardando leituras…</div>
+    <div class="stats" id="bytes">📡 bytes recebidos: 0</div>
+
+    <div class="barra">
+      <button class="primario" id="conectar">Conectar balança</button>
+      <button id="desconectar" disabled>Desconectar</button>
+      <button id="enq1" disabled>Enviar ENQ (1×)</button>
+      <button id="sinaisBtn" disabled>Sinais?</button>
+      <button id="copiar">Copiar captura</button>
+      <button id="limpar">Limpar</button>
+    </div>
+  </div>
+
+  <div class="lista" id="lista"></div>
+
+  <div class="nota">
+    <b>Como descobrir o protocolo:</b><br>
+    1) Comece com <code>9600</code> + <code>8N1</code> + <code>ENQ</code> (padrão de fábrica do 9094 Plus para PDV).<br>
+    2) Coloque um peso conhecido (ex.: <b>1,000 kg</b>) e confira se o valor bate — assim travamos as casas decimais.<br>
+    3) Se não vier nada: troque o <b>baud</b> (4800 / 2400) ou o <b>modo</b> para "só escutar".<br>
+    4) Clique <b>Copiar captura</b> e cole aqui no chat — eu fecho o parser com os bytes reais.<br>
+    <span style="color:#c0392b">Web Serial só funciona em <b>Chrome/Edge desktop</b> em <code>localhost</code> ou HTTPS (rode com <code>pnpm dev</code>).</span>
+  </div>
+
+<script type="module">
+  import {
+    suportaWebSerial, conectar, desconectar, enviarEnq, lerContinuo,
+    definirSinais, lerSinais, formatarKg, BAUDS_TOLEDO,
+  } from '/src/balanca.ts';
+
+  const $ = (id) => document.getElementById(id);
+  const aviso = $('aviso'), valor = $('valor'), chip = $('chip'), lista = $('lista');
+  const btnConectar = $('conectar'), btnDesconectar = $('desconectar'), btnEnq1 = $('enq1');
+
+  // estado da página
+  const FORMATOS = {
+    '8N1': { dataBits: 8, parity: 'none', stopBits: 1 },
+    '7E1': { dataBits: 7, parity: 'even', stopBits: 1 },
+    '7O1': { dataBits: 7, parity: 'odd',  stopBits: 1 },
+    '8E1': { dataBits: 8, parity: 'even', stopBits: 1 },
+    '8O1': { dataBits: 8, parity: 'odd',  stopBits: 1 },
+  };
+  const capturas = [];   // pedaços crus (para descobrir o protocolo)
+  const quadros = [];    // leituras interpretadas
+  let timerEnq = null;
+
+  // medição de cadência (quanto tempo entre uma leitura e a próxima)
+  let tUltimoFrame = 0, nFrames = 0, somaDt = 0, minDt = Infinity, maxDt = 0, ultimoDt = 0;
+  let ultimoKg = null, nMudancas = 0, tUltimaMudanca = 0, somaDtMudanca = 0;
+  // monitor de bytes crus (distingue "nada chega" de "chega mas não parseia")
+  let bytesRecebidos = 0, pacotes = 0;
+
+  function resetMedicao() {
+    tUltimoFrame = 0; nFrames = 0; somaDt = 0; minDt = Infinity; maxDt = 0; ultimoDt = 0;
+    ultimoKg = null; nMudancas = 0; tUltimaMudanca = 0; somaDtMudanca = 0;
+    bytesRecebidos = 0; pacotes = 0;
+    atualizarStats();
+    atualizarBytes('', '');
+  }
+
+  function atualizarBytes(hex, ascii) {
+    const el = $('bytes');
+    if (pacotes === 0) { el.textContent = '📡 bytes recebidos: 0'; return; }
+    el.innerHTML = `📡 <b>${pacotes}</b> pacotes · <b>${bytesRecebidos}</b> bytes · último: ` +
+      `<span style="font-family:ui-monospace,monospace">${hex || '—'}</span> ` +
+      `<span style="color:#6b7a70">(${escapar(ascii || '')})</span>`;
+  }
+
+  function intervaloMedio() { return nFrames > 1 ? Math.round(somaDt / (nFrames - 1)) : null; }
+  function intervaloMedioMudanca() { return nMudancas > 1 ? Math.round(somaDtMudanca / (nMudancas - 1)) : null; }
+
+  function atualizarStats() {
+    const stats = $('stats');
+    if (nFrames === 0) { stats.textContent = 'aguardando leituras…'; return; }
+    const medio = intervaloMedio();
+    const hz = medio ? (1000 / medio).toFixed(1) : null;
+    const partes = [
+      `<b>${nFrames}</b> leituras`,
+      medio !== null ? `~<b>${medio}</b> ms entre leituras` : '',
+      hz ? `~<b>${hz}</b> Hz` : '',
+      ultimoDt ? `último <b>${ultimoDt}</b> ms` : '',
+      (minDt !== Infinity) ? `mín <b>${Math.round(minDt)}</b> / máx <b>${maxDt}</b> ms` : '',
+      `<b>${nMudancas}</b> mudanças de valor`,
+    ].filter(Boolean);
+    stats.innerHTML = partes.join(' · ');
+  }
+
+  // popular bauds
+  for (const b of BAUDS_TOLEDO) {
+    const o = document.createElement('option');
+    o.value = String(b); o.textContent = String(b);
+    $('baud').appendChild(o);
+  }
+
+  function mostrarAviso(msg, ok = false) {
+    aviso.textContent = msg;
+    aviso.className = 'aviso' + (ok ? ' ok' : '');
+    aviso.style.display = msg ? 'block' : 'none';
+  }
+
+  function setEstado(estado, texto) {
+    chip.className = 'chip ' + estado;
+    chip.textContent = texto;
+  }
+
+  function aoQuadro(l) {
+    const agora = performance.now();
+    if (tUltimoFrame) {
+      ultimoDt = Math.round(agora - tUltimoFrame);
+      somaDt += ultimoDt;
+      if (ultimoDt < minDt) minDt = ultimoDt;
+      if (ultimoDt > maxDt) maxDt = ultimoDt;
+    }
+    tUltimoFrame = agora;
+    nFrames++;
+
+    // mudança de valor (o peso lido mudou em relação ao anterior)
+    if (l.pesoKg !== null && l.pesoKg !== ultimoKg) {
+      if (tUltimaMudanca) somaDtMudanca += (agora - tUltimaMudanca);
+      tUltimaMudanca = agora;
+      ultimoKg = l.pesoKg;
+      nMudancas++;
+    }
+
+    if (l.pesoKg !== null) valor.textContent = formatarKg(l.pesoKg);
+    else valor.textContent = '—';
+    setEstado(l.estado, l.estado);
+    quadros.unshift({ ...l, t: new Date().toISOString(), dt_ms: ultimoDt });
+    renderCard(l, ultimoDt);
+    while (lista.childElementCount > 60) lista.lastElementChild.remove();
+    atualizarStats();
+  }
+
+  function aoChunk(hex, ascii) {
+    capturas.unshift({ hex, ascii, t: new Date().toISOString() });
+    if (capturas.length > 300) capturas.length = 300;
+    pacotes++;
+    bytesRecebidos += hex ? hex.split(' ').filter(Boolean).length : 0;
+    atualizarBytes(hex, ascii);
+  }
+
+  function renderCard(l, dt) {
+    const div = document.createElement('div');
+    div.className = 'scan';
+    const cls = l.estado === 'estavel' ? '' : (l.estado === 'instavel' ? 'warn' : 'bad');
+    const peso = l.pesoKg !== null ? formatarKg(l.pesoKg) : '(sem número)';
+    const tDt = dt ? `<span class="tag">+${dt} ms</span>` : '';
+    div.innerHTML =
+      `<div class="tags">
+         <span class="tag ${cls}">${l.estado}</span>
+         <span class="tag">${peso}</span>
+         ${tDt}
+         <span class="tag">${l.formato}</span>
+       </div>
+       <div class="raw"><b>ascii:</b> ${escapar(l.bruto) || '(vazio)'}</div>
+       <div class="raw"><b>hex:</b> ${l.hex || '(vazio)'}</div>`;
+    lista.prepend(div);
+  }
+
+  function escapar(s) {
+    return String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+  }
+
+  function paramsAtuais() {
+    const f = FORMATOS[$('formato').value];
+    return { baudRate: Number($('baud').value), ...f };
+  }
+
+  function pararEnq() {
+    if (timerEnq) { clearInterval(timerEnq); timerEnq = null; }
+  }
+
+  btnConectar.onclick = async () => {
+    if (!suportaWebSerial()) {
+      mostrarAviso('Web Serial não suportado neste navegador. Use Chrome ou Edge desktop em localhost/HTTPS.');
+      return;
+    }
+    try {
+      mostrarAviso('');
+      await conectar(paramsAtuais());
+    } catch (e) {
+      mostrarAviso('Não conectou: ' + (e?.message || e));
+      return;
+    }
+    btnConectar.disabled = true;
+    btnDesconectar.disabled = false;
+    btnEnq1.disabled = false;
+    $('sinaisBtn').disabled = false;
+    setEstado('off', 'conectado — aguardando peso…');
+    mostrarAviso('Conectado em ' + $('baud').value + ' baud, ' + $('formato').value + '.', true);
+    resetMedicao();
+
+    // garante o estado das linhas DTR/RTS conforme o checkbox
+    try { await definirSinais($('sinais').checked, $('sinais').checked); } catch (e) { /* sinais não suportados */ }
+
+    // dispara o loop de leitura (NÃO await — só resolve no desconectar)
+    lerContinuo(aoQuadro, aoChunk).catch((e) => mostrarAviso('Erro na leitura: ' + (e?.message || e)));
+
+    // modo ENQ: pergunta o peso já e depois periodicamente
+    if ($('modo').value === 'enq') {
+      const ms = Math.max(50, Number($('intervalo').value) || 400);
+      enviarEnq().catch(() => {});
+      timerEnq = setInterval(() => { enviarEnq().catch(() => {}); }, ms);
+    }
+  };
+
+  btnDesconectar.onclick = async () => {
+    pararEnq();
+    try { await desconectar(); } catch (e) { /* ignora */ }
+    btnConectar.disabled = false;
+    btnDesconectar.disabled = true;
+    btnEnq1.disabled = true;
+    $('sinaisBtn').disabled = true;
+    setEstado('off', 'desconectado');
+    valor.textContent = '—';
+    mostrarAviso('Desconectado.', true);
+  };
+
+  btnEnq1.onclick = () => enviarEnq().catch((e) => mostrarAviso('Falha no ENQ: ' + (e?.message || e)));
+
+  // alterna DTR/RTS ao vivo (teste do conversor)
+  $('sinais').addEventListener('change', () => {
+    definirSinais($('sinais').checked, $('sinais').checked).catch(() => {});
+  });
+
+  // lê CTS/DSR/DCD/RI — se a balança está viva na linha, algum costuma vir ligado
+  $('sinaisBtn').onclick = async () => {
+    try {
+      const s = await lerSinais();
+      mostrarAviso(
+        'Sinais de entrada → CTS:' + s.clearToSend + ' · DSR:' + s.dataSetReady +
+        ' · DCD:' + s.dataCarrierDetect + ' · RI:' + s.ringIndicator, true);
+    } catch (e) { mostrarAviso('Não li os sinais: ' + (e?.message || e)); }
+  };
+
+  // mudar o intervalo aplica ao vivo (só reinicia o polling se ele já está rodando)
+  $('intervalo').addEventListener('change', () => {
+    if (!timerEnq) return;
+    pararEnq();
+    const ms = Math.max(50, Number($('intervalo').value) || 400);
+    timerEnq = setInterval(() => { enviarEnq().catch(() => {}); }, ms);
+  });
+
+  $('limpar').onclick = () => {
+    lista.innerHTML = '';
+    capturas.length = 0; quadros.length = 0;
+    valor.textContent = '—';
+    resetMedicao();
+  };
+
+  $('copiar').onclick = async () => {
+    const dump = {
+      gerado_em: new Date().toISOString(),
+      balanca: 'Toledo Prix 9094 Plus',
+      parametros: { ...paramsAtuais(), modo: $('modo').value, enq_ms: Number($('intervalo').value) },
+      cadencia: {
+        leituras: nFrames,
+        intervalo_medio_ms: intervaloMedio(),
+        hz_aprox: intervaloMedio() ? Number((1000 / intervaloMedio()).toFixed(1)) : null,
+        ultimo_ms: ultimoDt || null,
+        min_ms: minDt === Infinity ? null : Math.round(minDt),
+        max_ms: maxDt || null,
+        mudancas_de_valor: nMudancas,
+        intervalo_medio_entre_mudancas_ms: intervaloMedioMudanca(),
+      },
+      quadros_interpretados: quadros.slice(0, 60),
+      pedacos_crus: capturas.slice(0, 120),
+    };
+    const txt = JSON.stringify(dump, null, 2);
+    try { await navigator.clipboard.writeText(txt); mostrarAviso('Captura copiada! Cole aqui no chat.', true); }
+    catch { window.prompt('Copie a captura:', txt); }
+  };
+
+  // estado inicial
+  if (!suportaWebSerial()) {
+    mostrarAviso('Web Serial não disponível aqui. Abra no Chrome/Edge desktop em localhost ou HTTPS.');
+    btnConectar.disabled = true;
+  }
+</script>
+</body>
+</html>
